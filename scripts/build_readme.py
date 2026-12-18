@@ -233,8 +233,8 @@ def main():
     readme = ROOT / "README.md"
     if args.check:
         old = common.read_text(readme) if readme.exists() else ""
-        strip = lambda s: re.sub(r"\d{4}-\d{2}-\d{2}", "", s)
-        sys.exit(0 if strip(old) == strip(text) else 1)
+        strip_badge_date = lambda s: re.sub(r"badge/updated-\d{4}-\d{2}-\d{2}", "badge/updated-DATE", s)
+        sys.exit(0 if strip_badge_date(old) == strip_badge_date(text) else 1)
     common.write_text_atomic(readme, text)
     print(f"README.md: {len(papers)} papers")
 

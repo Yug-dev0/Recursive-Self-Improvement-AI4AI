@@ -16,6 +16,7 @@ member is procedural) and, as a stricter statistic, on the exact closure value.
 import argparse
 import collections
 import csv
+import json
 import math
 import random
 
@@ -88,7 +89,8 @@ def _read_csv_map(path):
         return {r["item"]: r for r in csv.DictReader(f)}
 
 
-def score():
+def compute_metrics():
+    """Return structured inter-coder agreement metrics and confusion matrix."""
     stored = _read_csv_map(OUT / "stored_codes.csv")
     second = _read_csv_map(OUT / "coder2.csv")
     items = _read_csv_map(OUT / "items.csv")
@@ -98,32 +100,85 @@ def score():
     pairs = [(closure_class(stored[i]["closure"]), closure_class(second[i]["closure"])) for i in stored]
     po, k = kappa(pairs, CLASSES)
     exact = sum(stored[i]["closure"].strip() == second[i]["closure"].strip() for i in stored)
-    print(f"items: {len(pairs)}; class agreement {po:.3f}; Cohen's kappa {k:.3f}; exact closure agreement {exact}/{len(pairs)}")
     loops = [(a, b) for a, b in pairs if a != "na" and b != "na"]
-    if loops:
-        po2, k2 = kappa(loops, CLASSES[:4])
-        print(f"items both coders treat as loops: {len(loops)}; agreement {po2:.3f}; kappa {k2:.3f}")
+    po2, k2 = kappa(loops, CLASSES[:4]) if loops else (0.0, float("nan"))
     recur = [(a != "none", b != "none") for a, b in loops]
-    if recur:
-        po3, k3 = kappa(recur, (True, False))
-        print(f"recursive (nonempty) vs empty among those loops: agreement {po3:.3f}; kappa {k3:.3f}")
-    print("confusion (rows: stored code, columns: second coder):")
+    po3, k3 = kappa(recur, (True, False)) if recur else (0.0, float("nan"))
     conf = collections.Counter(pairs)
-    print("            " + " ".join(f"{c[:10]:>10}" for c in CLASSES))
-    for a in CLASSES:
-        print(f"{a:>11} " + " ".join(f"{conf[(a, b)]:>10}" for b in CLASSES))
-    print("disagreements:")
+    disagreements = []
     for i in sorted(stored, key=int):
         if stored[i]["closure"].strip() != second[i]["closure"].strip():
-            print(f"  {i:>2} {stored[i]['key']}: stored {stored[i]['closure']!r}, second {second[i]['closure']!r}"
-                  f" | {items[i]['short']} | {second[i].get('rationale', '')}")
+            disagreements.append({
+                "item": int(i),
+                "key": stored[i]["key"],
+                "stored": stored[i]["closure"],
+                "second": second[i]["closure"],
+                "short": items[i]["short"],
+                "rationale": second[i].get("rationale", ""),
+            })
+    return {
+        "total_items": len(pairs),
+        "class_agreement": round(po, 4),
+        "cohens_kappa": round(k, 4),
+        "exact_agreement": exact,
+        "loop_items": len(loops),
+        "loop_agreement": round(po2, 4),
+        "loop_kappa": round(k2, 4),
+        "recursive_agreement": round(po3, 4),
+        "recursive_kappa": round(k3, 4),
+        "confusion": {a: {b: conf[(a, b)] for b in CLASSES} for a in CLASSES},
+        "disagreements": disagreements,
+    }
+
+
+def validate_adjudication():
+    """Verify every row in adjudication.csv references a valid sampled item and key."""
+    adj_path = OUT / "adjudication.csv"
+    if not adj_path.exists():
+        return []
+    stored = _read_csv_map(OUT / "stored_codes.csv")
+    with open(adj_path, newline="", encoding="utf-8") as f:
+        rows = list(csv.DictReader(f))
+    errors = []
+    for r in rows:
+        item = r.get("item", "")
+        if item not in stored:
+            errors.append(f"adjudication item {item!r} not found in stored_codes.csv")
+        elif r.get("key") != stored[item]["key"]:
+            errors.append(f"adjudication item {item!r} key {r.get('key')!r} != {stored[item]['key']!r}")
+        for col in ("stored", "second", "resolved"):
+            try:
+                closure_class(r.get(col, ""))
+            except ValueError as exc:
+                errors.append(f"adjudication item {item!r} {col}: {exc}")
+    return errors
+
+
+def score(as_json=False):
+    m = compute_metrics()
+    if as_json:
+        print(json.dumps({**m, "adjudication_errors": validate_adjudication()}, indent=2))
+        return
+    print(f"items: {m['total_items']}; class agreement {m['class_agreement']:.3f}; Cohen's kappa {m['cohens_kappa']:.3f}; "
+          f"exact closure agreement {m['exact_agreement']}/{m['total_items']}")
+    if m["loop_items"]:
+        print(f"items both coders treat as loops: {m['loop_items']}; agreement {m['loop_agreement']:.3f}; kappa {m['loop_kappa']:.3f}")
+        print(f"recursive (nonempty) vs empty among those loops: agreement {m['recursive_agreement']:.3f}; kappa {m['recursive_kappa']:.3f}")
+    print("confusion (rows: stored code, columns: second coder):")
+    print("            " + " ".join(f"{c[:10]:>10}" for c in CLASSES))
+    for a in CLASSES:
+        print(f"{a:>11} " + " ".join(f"{m['confusion'][a][b]:>10}" for b in CLASSES))
+    print("disagreements:")
+    for d in m["disagreements"]:
+        print(f"  {d['item']:>2} {d['key']}: stored {d['stored']!r}, second {d['second']!r} | {d['short']} | {d['rationale']}")
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("step", choices=("sample", "score"))
+    ap.add_argument("--json", action="store_true", help="Emit score summary as JSON")
     args = ap.parse_args()
-    sample() if args.step == "sample" else score()
+    sample() if args.step == "sample" else score(as_json=args.json)
 
 
 if __name__ == "__main__":

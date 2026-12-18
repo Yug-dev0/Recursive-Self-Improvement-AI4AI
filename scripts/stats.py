@@ -61,18 +61,60 @@ def compute_core_stats(taxonomy: list[dict[str, Any]], papers: list[dict[str, An
     }
 
 
+def compute_temporal_and_source_stats(
+    papers: list[dict[str, Any]],
+    cache: dict[str, Any],
+) -> dict[str, Any]:
+    """Compute publication-year histogram, top venues, identifier/code coverage, and verification breakdown."""
+    years: collections.Counter[str] = collections.Counter()
+    venues: collections.Counter[str] = collections.Counter()
+    verification: collections.Counter[str] = collections.Counter()
+    with_code = 0
+    with_arxiv = 0
+    with_doi = 0
+
+    for p in papers:
+        year = str(p.get("date", ""))[:4]
+        years[year if year.isdigit() else "unknown"] += 1
+        venue = str(p.get("venue", "")).strip() or "Unattributed"
+        venues[venue] += 1
+        if p.get("code"):
+            with_code += 1
+        if p.get("arxiv"):
+            with_arxiv += 1
+        if p.get("doi"):
+            with_doi += 1
+        verification[cache.get(p["key"], {}).get("status", "unverified")] += 1
+
+    total = len(papers) or 1
+    return {
+        "years": dict(sorted(years.items())),
+        "top_venues": [{"venue": v, "count": n} for v, n in venues.most_common(12)],
+        "with_code": with_code,
+        "code_rate": round(with_code / total, 4),
+        "with_arxiv": with_arxiv,
+        "with_doi": with_doi,
+        "verification": dict(verification.most_common()),
+    }
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description="Show core taxonomy and coding statistics.")
     ap.parse_args()
     taxonomy = common.load_yaml(common.TAXONOMY_PATH, default=[])
     papers = common.load_yaml(common.PAPERS_PATH, default=[])
+    cache = common.load_json(common.CACHE_PATH, default={})
     stats = compute_core_stats(taxonomy, papers)
+    temporal = compute_temporal_and_source_stats(papers, cache)
     print(f"Total papers: {stats['total']}")
     print("By part:")
     for item in stats["parts"]:
         print(f"  {item['id']:<14} {item['count']:>4}  {item['title']}")
     print("By scope:", stats["scopes"])
     print("By closure class:", stats["closure_classes"])
+    print(f"Code links: {temporal['with_code']} ({temporal['code_rate'] * 100:.1f}%)")
+    print(f"Identifiers: arXiv={temporal['with_arxiv']}, DOI={temporal['with_doi']}")
+    print("Verification:", temporal["verification"])
 
 
 if __name__ == "__main__":

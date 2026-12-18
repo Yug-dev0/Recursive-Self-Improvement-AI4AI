@@ -11,16 +11,17 @@
 Run scripts/verify.py afterwards; changed titles are re-verified automatically.
 """
 import argparse
-import json
-import pathlib
 import re
 import unicodedata
 
-import yaml
+try:
+    from scripts import common
+except ImportError:
+    import common
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent
-PAPERS = ROOT / "data" / "papers.yaml"
-CACHE = ROOT / "data" / "verification.json"
+ROOT = common.ROOT
+PAPERS = common.PAPERS_PATH
+CACHE = common.CACHE_PATH
 STOP = {"a", "an", "the", "on", "of", "for", "to", "in", "and", "with", "via", "is", "are", "do", "does",
         "can", "towards", "toward", "from", "at", "by", "we", "what", "when", "how", "why", "your", "our"}
 
@@ -58,8 +59,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
-    papers = yaml.safe_load(PAPERS.read_text())
-    cache = json.loads(CACHE.read_text()) if CACHE.exists() else {}
+    papers = common.load_yaml(PAPERS, default=[])
+    cache = common.load_json(CACHE, default={})
     keys = {p["key"] for p in papers}
     renamed = {}
 
@@ -101,8 +102,8 @@ def main():
 
     print(f"{len(papers)} -> {len(merged)} entries; {len(renamed)} keys renamed or merged")
     if not args.dry_run:
-        PAPERS.write_text(yaml.safe_dump(merged, sort_keys=False, allow_unicode=True, width=120))
-        (ROOT / "data" / "key_renames.json").write_text(json.dumps(renamed, indent=1))
+        common.save_yaml(PAPERS, merged)
+        common.save_json(common.DATA_DIR / "key_renames.json", renamed, indent=1, sort_keys=False)
 
 
 if __name__ == "__main__":

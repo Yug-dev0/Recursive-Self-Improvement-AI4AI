@@ -189,13 +189,38 @@ def to_bib(p, ver):
     return f"@{kind}{{{p['key']},\n{body}\n}}\n"
 
 
-def render_bib(papers, cache, *, verified_only=False):
+def has_balanced_braces(text):
+    """Return True when curly braces in generated BibTeX text are balanced."""
+    depth = 0
+    escaped = False
+    for ch in text:
+        if escaped:
+            escaped = False
+            continue
+        if ch == "\\":
+            escaped = True
+        elif ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth < 0:
+                return False
+    return depth == 0
+
+
+def render_bib(papers, cache, *, verified_only=False, keys=None):
+    key_filter = set(keys) if keys else None
     out = []
     for p in sorted(papers, key=lambda p: p["key"]):
+        if key_filter is not None and p["key"] not in key_filter:
+            continue
         ver = cache.get(p["key"], {})
         if verified_only and ver.get("status") not in ("ok", "manual"):
             continue
-        out.append(to_bib(p, ver))
+        entry_bib = to_bib(p, ver)
+        if not has_balanced_braces(entry_bib):
+            raise ValueError(f"{p['key']}: unbalanced braces in BibTeX entry")
+        out.append(entry_bib)
     return "\n".join(out)
 
 
@@ -203,11 +228,12 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=str(ROOT / "rsi-ai4ai.bib"))
     ap.add_argument("--verified-only", action="store_true")
+    ap.add_argument("--key", action="append", default=[], help="Export only the specified paper key(s)")
     ap.add_argument("--check", action="store_true", help="Exit 1 if output file differs from generated BibTeX")
     args = ap.parse_args()
     papers = common.load_yaml(common.PAPERS_PATH, default=[])
     cache = common.load_json(common.CACHE_PATH, default={})
-    rendered = render_bib(papers, cache, verified_only=args.verified_only)
+    rendered = render_bib(papers, cache, verified_only=args.verified_only, keys=args.key or None)
     out_path = pathlib.Path(args.out)
     if args.check:
         existing = common.read_text(out_path) if out_path.exists() else ""
@@ -216,7 +242,7 @@ def main():
             sys.exit(1)
         return
     common.write_text_atomic(out_path, rendered)
-    entries = sum(1 for p in papers if not args.verified_only or cache.get(p["key"], {}).get("status") in ("ok", "manual"))
+    entries = rendered.count("\n@") + (1 if rendered.startswith("@") else 0)
     print(f"{out_path}: {entries} entries")
 
 

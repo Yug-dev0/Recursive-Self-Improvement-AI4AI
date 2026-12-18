@@ -19,7 +19,6 @@ import argparse
 import difflib
 import html
 import json
-import pathlib
 import re
 import time
 import urllib.error
@@ -27,13 +26,17 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 
-import yaml
+try:
+    from scripts import common
+except ImportError:
+    import common
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent
-CACHE = ROOT / "data" / "verification.json"
+ROOT = common.ROOT
+CACHE = common.CACHE_PATH
 OPENALEX = "https://api.openalex.org"
 ARXIV = "https://export.arxiv.org/api/query"
 ATOM = {"a": "http://www.w3.org/2005/Atom"}
+USER_AGENT = "Awesome-RSI-AI4AI/0.2 (+https://github.com/Yug-dev0/Recursive-Self-Improvement-AI4AI)"
 
 
 class RateLimited(Exception):
@@ -53,9 +56,10 @@ def status_for(sim):
 
 
 def http_get(url, retries=3):
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     for attempt in range(retries):
         try:
-            with urllib.request.urlopen(url, timeout=30) as resp:
+            with urllib.request.urlopen(req, timeout=30) as resp:
                 return resp.read()
         except urllib.error.HTTPError as err:
             if err.code == 404:
@@ -173,8 +177,8 @@ def main():
     args = ap.parse_args()
     args.pages = args.pages or args.pages_all
 
-    papers = yaml.safe_load((ROOT / "data" / "papers.yaml").read_text()) or []
-    cache = json.loads(CACHE.read_text()) if CACHE.exists() else {}
+    papers = common.load_yaml(common.PAPERS_PATH, default=[])
+    cache = common.load_json(CACHE, default={})
 
     def stale(p):
         c = cache.get(p["key"])
@@ -197,7 +201,7 @@ def main():
             cache[p["key"]] = r
             if r["status"] != "ok":
                 print(f"[{i}/{len(todo)}] {r['status']:9s} {p['key']}")
-        CACHE.write_text(json.dumps(cache, indent=1, ensure_ascii=False, sort_keys=True))
+        common.save_json(CACHE, cache, indent=1, sort_keys=True)
 
     counts = {}
     for p in papers:

@@ -11,10 +11,13 @@ import pathlib
 import re
 import sys
 
-import yaml
+try:
+    from scripts import common
+except ImportError:
+    import common
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent
-DATA = ROOT / "data"
+ROOT = common.ROOT
+DATA = common.DATA_DIR
 
 LOCUS = {
     "output": "Output",
@@ -43,8 +46,8 @@ def slug(text):
 
 
 def load():
-    taxonomy = yaml.safe_load((DATA / "taxonomy.yaml").read_text())
-    papers = yaml.safe_load((DATA / "papers.yaml").read_text()) or []
+    taxonomy = common.load_yaml(DATA / "taxonomy.yaml", default=[])
+    papers = common.load_yaml(DATA / "papers.yaml", default=[])
     return taxonomy, papers
 
 
@@ -54,7 +57,7 @@ def subgroups(leaf):
 
 
 def validate(taxonomy, papers):
-    leaves = {c["id"]: c for top in taxonomy for c in top.get("children", [])}
+    leaves = common.leaf_map(taxonomy)
     errors, keys = [], collections.Counter(p["key"] for p in papers)
     for k, n in keys.items():
         if n > 1:
@@ -140,7 +143,7 @@ def render(taxonomy, papers):
     for items in by_section.values():
         items.sort(key=lambda p: str(p.get("date", "")), reverse=True)
 
-    out = [(ROOT / "templates" / "header.md").read_text().rstrip(), ""]
+    out = [common.read_text(ROOT / "templates" / "header.md").rstrip(), ""]
 
     recent = sorted((p for p in papers if str(p.get("date", "")) >= NEW_SINCE),
                     key=lambda p: str(p["date"]), reverse=True)
@@ -181,7 +184,7 @@ def render(taxonomy, papers):
                 out += [entry(p) for p in members]
                 out.append("")
 
-    out.append((ROOT / "templates" / "footer.md").read_text().rstrip())
+    out.append(common.read_text(ROOT / "templates" / "footer.md").rstrip())
     total = len(papers)
     today = datetime.date.today().isoformat()
     text = "\n".join(out) + "\n"
@@ -200,10 +203,10 @@ def main():
     text = render(taxonomy, papers)
     readme = ROOT / "README.md"
     if args.check:
-        old = readme.read_text() if readme.exists() else ""
+        old = common.read_text(readme) if readme.exists() else ""
         strip = lambda s: re.sub(r"\d{4}-\d{2}-\d{2}", "", s)
         sys.exit(0 if strip(old) == strip(text) else 1)
-    readme.write_text(text)
+    common.write_text_atomic(readme, text)
     print(f"README.md: {len(papers)} papers")
 
 

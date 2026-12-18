@@ -136,7 +136,16 @@ def entry(p):
     return line
 
 
-def render(taxonomy, papers):
+def verification_counts(papers, cache=None):
+    """Return `(verified_ok, manual_count)` for `papers` using cached verification data."""
+    if cache is None:
+        cache = common.load_json(common.CACHE_PATH, default={})
+    verified = sum(1 for p in papers if cache.get(p["key"], {}).get("status") == "ok")
+    manual = sum(1 for p in papers if cache.get(p["key"], {}).get("status") == "manual")
+    return verified, manual
+
+
+def render(taxonomy, papers, cache=None):
     by_section = collections.defaultdict(list)
     for p in papers:
         by_section[p["section"]].append(p)
@@ -186,9 +195,15 @@ def render(taxonomy, papers):
 
     out.append(common.read_text(ROOT / "templates" / "footer.md").rstrip())
     total = len(papers)
+    verified, manual = verification_counts(papers, cache)
     today = datetime.date.today().isoformat()
     text = "\n".join(out) + "\n"
-    return text.replace("{{TOTAL}}", str(total)).replace("{{UPDATED}}", today)
+    return (
+        text.replace("{{TOTAL}}", str(total))
+        .replace("{{VERIFIED}}", str(verified))
+        .replace("{{MANUAL}}", str(manual))
+        .replace("{{UPDATED}}", today)
+    )
 
 
 def main():

@@ -6,9 +6,41 @@
 from __future__ import annotations
 
 import argparse
+import csv
+import io
 import json
 import pathlib
 from typing import Any
+
+CSV_COLUMNS = (
+    "key",
+    "short",
+    "title",
+    "authors",
+    "venue",
+    "date",
+    "year",
+    "arxiv",
+    "doi",
+    "url",
+    "code",
+    "part",
+    "section",
+    "subgroup",
+    "scope",
+    "locus",
+    "signal",
+    "recursive",
+    "closure",
+    "closure_class",
+    "provenance",
+    "verification_status",
+    "verification_method",
+    "verification_similarity",
+    "evidence_level",
+    "evidence_outcome",
+    "note",
+)
 
 try:
     from scripts import common
@@ -66,8 +98,33 @@ def build_enriched_records(
     return enriched
 
 
+def render_json(records: list[dict[str, Any]], taxonomy: list[dict[str, Any]] | None = None) -> str:
+    """Serialize records as deterministic indented JSON, optionally including taxonomy metadata."""
+    if taxonomy is None:
+        return json.dumps(records, indent=2, ensure_ascii=False)
+    envelope = {
+        "count": len(records),
+        "taxonomy": [{"id": t["id"], "title": t["title"]} for t in taxonomy],
+        "records": records,
+    }
+    return json.dumps(envelope, indent=2, ensure_ascii=False)
+
+
+def render_csv(records: list[dict[str, Any]]) -> str:
+    """Serialize enriched paper records as RFC-4180 UTF-8 CSV."""
+    buf = io.StringIO()
+    writer = csv.DictWriter(buf, fieldnames=CSV_COLUMNS, extrasaction="ignore", lineterminator="\n")
+    writer.writeheader()
+    for rec in records:
+        row = {col: ("" if rec.get(col) is None else rec.get(col)) for col in CSV_COLUMNS}
+        writer.writerow(row)
+    return buf.getvalue()
+
+
 def main() -> None:
-    ap = argparse.ArgumentParser(description="Export enriched literature records as JSON.")
+    ap = argparse.ArgumentParser(description="Export enriched literature records as JSON or CSV.")
+    ap.add_argument("--format", choices=("json", "csv"), default="json")
+    ap.add_argument("--with-taxonomy", action="store_true", help="Include top-level taxonomy envelope in JSON output")
     ap.add_argument("--out", default="-", help="Output path or '-' for stdout")
     args = ap.parse_args()
 
@@ -77,12 +134,16 @@ def main() -> None:
     audit = common.load_yaml(common.AUDIT_PATH, default={})
     records = build_enriched_records(papers, taxonomy, cache, audit)
 
-    payload = json.dumps(records, indent=2, ensure_ascii=False)
-    if args.out == "-":
-        print(payload)
+    if args.format == "csv":
+        payload = render_csv(records)
     else:
-        common.write_text_atomic(pathlib.Path(args.out), payload + "\n")
-        print(f"wrote {len(records)} records to {args.out}")
+        payload = render_json(records, taxonomy if args.with_taxonomy else None) + "\n"
+
+    if args.out == "-":
+        print(payload, end="")
+    else:
+        common.write_text_atomic(pathlib.Path(args.out), payload)
+        print(f"wrote {len(records)} {args.format.upper()} records to {args.out}")
 
 
 if __name__ == "__main__":

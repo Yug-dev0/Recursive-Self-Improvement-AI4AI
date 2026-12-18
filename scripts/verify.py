@@ -185,17 +185,32 @@ def page_check(p):
     return {"page": "title-found" if " ".join(words) in text else "title-not-found"}
 
 
+def prune_cache(cache, papers):
+    """Remove keys from `cache` that are no longer present in `papers`."""
+    valid_keys = {p["key"] for p in papers}
+    removed = [k for k in list(cache) if k not in valid_keys]
+    for k in removed:
+        del cache[k]
+    return removed
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--all", action="store_true")
     ap.add_argument("--report", action="store_true")
     ap.add_argument("--pages", action="store_true")
     ap.add_argument("--pages-all", action="store_true")
+    ap.add_argument("--key", action="append", default=[], help="Restrict verification or report to specific paper keys")
+    ap.add_argument("--prune", action="store_true", help="Remove orphaned cache entries not present in data/papers.yaml")
     args = ap.parse_args()
     args.pages = args.pages or args.pages_all
 
     papers = common.load_yaml(common.PAPERS_PATH, default=[])
     cache = common.load_json(CACHE, default={})
+    key_filter = set(args.key)
+    selected = [p for p in papers if not key_filter or p["key"] in key_filter]
+    if key_filter and not selected:
+        raise SystemExit(f"no matching paper keys found: {', '.join(sorted(key_filter))}")
 
     def stale(p):
         c = cache.get(p["key"])
@@ -204,8 +219,15 @@ def main():
                 or c.get("query_doi") != p.get("doi") or ("query_url" in c and c["query_url"] != p["url"])
                 or (args.pages and p.get("verify") == "skip" and ("page" not in c or args.pages_all)))
 
+    dirty = False
+    if args.prune:
+        pruned = prune_cache(cache, papers)
+        print(f"pruned {len(pruned)} orphaned cache entries")
+        if pruned:
+            dirty = True
+
     if not args.report:
-        todo = [p for p in papers if stale(p)]
+        todo = [p for p in selected if stale(p)]
         meta = arxiv_batch([p["arxiv"] for p in todo if p.get("arxiv")])
         for i, p in enumerate(todo, 1):
             if p.get("verify") == "skip":
@@ -216,12 +238,15 @@ def main():
                     time.sleep(0.2)
             r.update(query_title=p["title"], query_arxiv=p.get("arxiv"), query_doi=p.get("doi"), query_url=p["url"])
             cache[p["key"]] = r
+            dirty = True
             if r["status"] != "ok":
                 print(f"[{i}/{len(todo)}] {r['status']:9s} {p['key']}")
+
+    if dirty:
         common.save_json(CACHE, cache, indent=1, sort_keys=True)
 
     counts = {}
-    for p in papers:
+    for p in selected:
         s = cache.get(p["key"], {}).get("status", "unverified")
         counts[s] = counts.get(s, 0) + 1
         if args.report and s not in ("ok", "manual"):

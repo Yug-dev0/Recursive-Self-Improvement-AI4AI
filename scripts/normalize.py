@@ -49,10 +49,28 @@ def same_paper(ours, found):
 
 
 def key_for(p, authors):
-    last = re.sub(r"[^a-z]", "", fold(authors[0].split()[-1]).lower()) if authors else "anon"
+    first = authors[0].split() if authors and authors[0].split() else []
+    last = re.sub(r"[^a-z]", "", fold(first[-1]).lower()) if first else "anon"
     year = re.search(r"(?:19|20)\d\d", p.get("venue", "") or "") or re.search(r"(?:19|20)\d\d", str(p.get("date", "")))
     word = next((w.lower() for w in re.findall(r"[A-Za-z0-9]+", fold(p["title"])) if w.lower() not in STOP), "paper")
     return f"{last}{year.group(0) if year else '0000'}{word}"
+
+
+def propagate_audit_renames(renamed, audit_path=None):
+    """Update keys in `evidence_audit.yaml` when entries are rekeyed or merged."""
+    target = audit_path or common.AUDIT_PATH
+    if not renamed or not target.exists():
+        return 0
+    audit = common.load_yaml(target, default={})
+    updated = 0
+    for rec in audit.get("records", []):
+        old_key = rec.get("key")
+        if old_key in renamed:
+            rec["key"] = renamed[old_key]
+            updated += 1
+    if updated:
+        common.save_yaml(target, audit)
+    return updated
 
 
 def main():
@@ -104,6 +122,7 @@ def main():
     if not args.dry_run:
         common.save_yaml(PAPERS, merged)
         common.save_json(common.DATA_DIR / "key_renames.json", renamed, indent=1, sort_keys=False)
+        propagate_audit_renames(renamed)
 
 
 if __name__ == "__main__":

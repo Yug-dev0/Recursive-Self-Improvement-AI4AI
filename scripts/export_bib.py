@@ -4,7 +4,9 @@
     python scripts/export_bib.py --out refs.bib
 """
 import argparse
+import pathlib
 import re
+import sys
 
 try:
     from scripts import common
@@ -187,21 +189,35 @@ def to_bib(p, ver):
     return f"@{kind}{{{p['key']},\n{body}\n}}\n"
 
 
+def render_bib(papers, cache, *, verified_only=False):
+    out = []
+    for p in sorted(papers, key=lambda p: p["key"]):
+        ver = cache.get(p["key"], {})
+        if verified_only and ver.get("status") not in ("ok", "manual"):
+            continue
+        out.append(to_bib(p, ver))
+    return "\n".join(out)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=str(ROOT / "rsi-ai4ai.bib"))
     ap.add_argument("--verified-only", action="store_true")
+    ap.add_argument("--check", action="store_true", help="Exit 1 if output file differs from generated BibTeX")
     args = ap.parse_args()
     papers = common.load_yaml(common.PAPERS_PATH, default=[])
     cache = common.load_json(common.CACHE_PATH, default={})
-    out = []
-    for p in sorted(papers, key=lambda p: p["key"]):
-        ver = cache.get(p["key"], {})
-        if args.verified_only and ver.get("status") not in ("ok", "manual"):
-            continue
-        out.append(to_bib(p, ver))
-    common.write_text_atomic(args.out, "\n".join(out))
-    print(f"{args.out}: {len(out)} entries")
+    rendered = render_bib(papers, cache, verified_only=args.verified_only)
+    out_path = pathlib.Path(args.out)
+    if args.check:
+        existing = common.read_text(out_path) if out_path.exists() else ""
+        if existing != rendered:
+            print(f"{out_path} is out of date; run `python3 scripts/export_bib.py`", file=sys.stderr)
+            sys.exit(1)
+        return
+    common.write_text_atomic(out_path, rendered)
+    entries = sum(1 for p in papers if not args.verified_only or cache.get(p["key"], {}).get("status") in ("ok", "manual"))
+    print(f"{out_path}: {entries} entries")
 
 
 if __name__ == "__main__":

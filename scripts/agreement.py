@@ -17,27 +17,22 @@ import argparse
 import collections
 import csv
 import math
-import pathlib
 import random
 
-import yaml
+try:
+    from scripts import common
+except ImportError:
+    import common
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent
-OUT = ROOT / "data" / "agreement"
+ROOT = common.ROOT
+OUT = common.AGREEMENT_DIR
 SEED = 20260930
 SIZE = 60
-CLASSES = ("none", "parametric", "procedural", "pipeline", "na")
+CLASSES = common.CLOSURE_CLASSES
 
 
 def closure_class(value):
-    value = str(value).strip()
-    if value in ("none", "pipeline", "na"):
-        return value
-    if value.endswith("proc"):
-        return "procedural"
-    if value.endswith("param"):
-        return "parametric"
-    raise ValueError(f"unknown closure {value!r}")
+    return common.closure_class(value)
 
 
 def allocate(sizes, total):
@@ -52,9 +47,9 @@ def allocate(sizes, total):
 
 
 def sample():
-    taxonomy = yaml.safe_load((ROOT / "data" / "taxonomy.yaml").read_text())
-    papers = yaml.safe_load((ROOT / "data" / "papers.yaml").read_text())
-    part_of = {c["id"]: top["id"] for top in taxonomy for c in top.get("children", [])}
+    taxonomy = common.load_yaml(common.TAXONOMY_PATH, default=[])
+    papers = common.load_yaml(common.PAPERS_PATH, default=[])
+    part_of = common.section_to_part(taxonomy)
     by_part = collections.defaultdict(list)
     for p in papers:
         by_part[part_of[p["section"]]].append(p)
@@ -66,12 +61,12 @@ def sample():
         chosen += [(top["id"], p) for p in rng.sample(pool, alloc[top["id"]])]
     rng.shuffle(chosen)  # present items in random order, not grouped by part
     OUT.mkdir(parents=True, exist_ok=True)
-    with open(OUT / "items.csv", "w", newline="") as f:
+    with open(OUT / "items.csv", "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
         w.writerow(["item", "short", "title", "venue", "date", "note"])
         for i, (_, p) in enumerate(chosen, 1):
             w.writerow([i, p.get("short", ""), p["title"], p.get("venue", ""), p.get("date", ""), p.get("note", "")])
-    with open(OUT / "stored_codes.csv", "w", newline="") as f:
+    with open(OUT / "stored_codes.csv", "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
         w.writerow(["item", "key", "part", "section", "closure"])
         for i, (part, p) in enumerate(chosen, 1):
@@ -88,10 +83,15 @@ def kappa(pairs, labels):
     return po, (po - pe) / (1 - pe) if pe < 1 else float("nan")
 
 
+def _read_csv_map(path):
+    with open(path, newline="", encoding="utf-8") as f:
+        return {r["item"]: r for r in csv.DictReader(f)}
+
+
 def score():
-    stored = {r["item"]: r for r in csv.DictReader(open(OUT / "stored_codes.csv"))}
-    second = {r["item"]: r for r in csv.DictReader(open(OUT / "coder2.csv"))}
-    items = {r["item"]: r for r in csv.DictReader(open(OUT / "items.csv"))}
+    stored = _read_csv_map(OUT / "stored_codes.csv")
+    second = _read_csv_map(OUT / "coder2.csv")
+    items = _read_csv_map(OUT / "items.csv")
     missing = set(stored) - set(second)
     if missing:
         raise SystemExit(f"coder2.csv lacks items {sorted(missing, key=int)}")

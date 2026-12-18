@@ -90,6 +90,12 @@ def validate(taxonomy, papers):
         for field in ("title", "url", "date"):
             if not p.get(field):
                 errors.append(f"{p['key']}: missing {field}")
+        if p.get("date") and not re.match(r"^\d{4}(?:-\d{2}(?:-\d{2})?)?$", str(p["date"])):
+            errors.append(f"{p['key']}: invalid date format {p.get('date')!r} (expected YYYY or YYYY-MM)")
+        if p.get("url") and not re.match(r"^https?://", str(p["url"])):
+            errors.append(f"{p['key']}: url must use http:// or https:// ({p.get('url')!r})")
+        if p.get("code") and not re.match(r"^https?://", str(p["code"])):
+            errors.append(f"{p['key']}: code url must use http:// or https:// ({p.get('code')!r})")
     # one work, one entry: identifiers may repeat only between a work and its declared companion
     companion = {p["key"]: m.group(1) for p in papers
                  if (m := re.match(r"Companion to (\w+)", str(p.get("note", ""))))}

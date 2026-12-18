@@ -75,17 +75,45 @@ def audit_evidence(papers: list[dict[str, Any]], audit: dict[str, Any]) -> tuple
     return errors, warnings
 
 
+def audit_excluded(papers: list[dict[str, Any]], excluded: list[dict[str, Any]]) -> tuple[list[str], list[str]]:
+    """Validate `data/excluded.yaml` entries and ensure no key collides with active `papers.yaml`."""
+    errors: list[str] = []
+    warnings: list[str] = []
+    active_keys = {p["key"] for p in papers}
+    seen: set[str] = set()
+    for item in excluded:
+        key = item.get("key")
+        if not key:
+            errors.append("excluded.yaml entry missing key")
+            continue
+        if key in seen:
+            warnings.append(f"excluded.yaml duplicate key {key!r}")
+        seen.add(key)
+        if key in active_keys:
+            errors.append(f"excluded.yaml key {key!r} still present in papers.yaml")
+        if not item.get("title"):
+            errors.append(f"excluded.yaml {key}: missing title")
+        if not item.get("excluded_reason"):
+            errors.append(f"excluded.yaml {key}: missing excluded_reason")
+    return errors, warnings
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description="Audit cross-file dataset integrity.")
     ap.parse_args()
     papers = common.load_yaml(common.PAPERS_PATH, default=[])
     audit = common.load_yaml(common.AUDIT_PATH, default={})
-    errors, warnings = audit_evidence(papers, audit)
+    excluded = common.load_yaml(common.EXCLUDED_PATH, default=[])
+    ev_errors, ev_warnings = audit_evidence(papers, audit)
+    ex_errors, ex_warnings = audit_excluded(papers, excluded)
+    errors = ev_errors + ex_errors
+    warnings = ev_warnings + ex_warnings
     for w in warnings:
         print(f"WARN: {w}", file=sys.stderr)
     for e in errors:
         print(f"ERROR: {e}", file=sys.stderr)
-    print(f"evidence_audit: {len(audit.get('records', []))} records checked ({len(errors)} errors, {len(warnings)} warnings)")
+    print(f"evidence_audit: {len(audit.get('records', []))} records; excluded: {len(excluded)} entries "
+          f"({len(errors)} errors, {len(warnings)} warnings)")
     if errors:
         sys.exit(1)
 

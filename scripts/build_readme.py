@@ -75,6 +75,14 @@ def validate(taxonomy, papers):
             errors.append(f"{p['key']}: missing or unknown scope {p.get('scope')!r}")
         if p.get("recursive", "na") not in ("yes", "partial", "no", "na", True, False):
             errors.append(f"{p['key']}: unknown recursive {p.get('recursive')!r}")
+        if "closure" in p and p["closure"] is not None:
+            exp_rec = common.expected_recursive(p["closure"])
+            if exp_rec is None:
+                errors.append(f"{p['key']}: invalid closure syntax {p['closure']!r}")
+            elif "recursive" in p:
+                rec_val = "yes" if p["recursive"] is True else ("no" if p["recursive"] is False else str(p["recursive"]))
+                if rec_val != exp_rec:
+                    errors.append(f"{p['key']}: closure {p['closure']!r} implies recursive={exp_rec!r}, found {rec_val!r}")
         if p.get("provenance", "primary") not in ("primary", "secondary"):
             errors.append(f"{p['key']}: unknown provenance {p.get('provenance')!r}")
         if p.get("bibtype", "misc") not in ("misc", "book"):

@@ -84,34 +84,51 @@ def arxiv_batch(ids):
         url = f"{ARXIV}?id_list={','.join(chunk)}&max_results={len(chunk)}"
         body = http_get(url)
         if body:
-            root = ET.fromstring(body)
+            try:
+                root = ET.fromstring(body)
+            except ET.ParseError:
+                continue
             for e in root.findall("a:entry", ATOM):
-                eid = e.find("a:id", ATOM).text.rsplit("/abs/", 1)[-1]
-                eid = re.sub(r"v\d+$", "", eid)
+                id_node = e.find("a:id", ATOM)
                 title = e.find("a:title", ATOM)
-                if title is None or not title.text:
+                if id_node is None or not id_node.text or title is None or not title.text:
                     continue
+                eid = id_node.text.rsplit("/abs/", 1)[-1]
+                eid = re.sub(r"v\d+$", "", eid)
+                pub_node = e.find("a:published", ATOM)
+                authors = [a.find("a:name", ATOM).text for a in e.findall("a:author", ATOM)
+                           if a.find("a:name", ATOM) is not None and a.find("a:name", ATOM).text]
                 out[eid] = {
                     "title": " ".join(title.text.split()),
-                    "authors": [a.find("a:name", ATOM).text for a in e.findall("a:author", ATOM)],
-                    "date": e.find("a:published", ATOM).text[:10],
+                    "authors": authors,
+                    "date": pub_node.text[:10] if pub_node is not None and pub_node.text else "",
                 }
-        time.sleep(3)  # arXiv asks for at least 3 s between API calls
+        if i + 100 < len(ids):
+            time.sleep(3)  # arXiv asks for at least 3 s between API calls
     return out
+
+
+def _parse_json_bytes(body):
+    if not body:
+        return None
+    try:
+        return json.loads(body)
+    except json.JSONDecodeError:
+        return None
 
 
 def openalex_lookup(title, doi=None, search=True):
     candidates = []
     if doi:
-        body = http_get(f"{OPENALEX}/works/doi:{doi}")
-        if body:
-            candidates.append(("doi", json.loads(body)))
+        parsed = _parse_json_bytes(http_get(f"{OPENALEX}/works/doi:{doi}"))
+        if parsed:
+            candidates.append(("doi", parsed))
     if not candidates and not search:
         raise RateLimited(title)
     if not candidates:
         q = urllib.parse.quote(title[:250])
-        body = http_get(f"{OPENALEX}/works?search={q}&per-page=5")
-        for w in (json.loads(body) if body else {}).get("results", []):
+        parsed = _parse_json_bytes(http_get(f"{OPENALEX}/works?search={q}&per-page=5")) or {}
+        for w in parsed.get("results", []):
             candidates.append(("search", w))
     best, best_sim, how = None, 0.0, None
     for method, w in candidates:

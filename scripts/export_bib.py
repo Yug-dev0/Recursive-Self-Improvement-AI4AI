@@ -4,13 +4,14 @@
     python scripts/export_bib.py --out refs.bib
 """
 import argparse
-import json
-import pathlib
 import re
 
-import yaml
+try:
+    from scripts import common
+except ImportError:
+    import common
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent
+ROOT = common.ROOT
 
 CONFERENCES = {
     "ICLR": "International Conference on Learning Representations",
@@ -55,7 +56,7 @@ WORKSHOP_MARKS = ("workshop", "@", "blackboxnlp")
 
 UNICODE_FIX = {"–": "--", "—": "---", "’": "'", "‘": "`", "“": "``", "”": "''", "×": "$\\times$",
                "→": "$\\rightarrow$", "≥": "$\\geq$", "≤": "$\\leq$", "∞": "$\\infty$", "…": "\\ldots{}",
-               "≈": "$\\approx$", "²": "$^2$", "³": "$^3$", "ℜ": "$\\Re$", "×": "$\\times$", "⁴": "$^4$",
+               "≈": "$\\approx$", "²": "$^2$", "³": "$^3$", "ℜ": "$\\Re$", "⁴": "$^4$",
                "\u2010": "-", "\u2011": "-"}
 
 
@@ -191,16 +192,15 @@ def main():
     ap.add_argument("--out", default=str(ROOT / "rsi-ai4ai.bib"))
     ap.add_argument("--verified-only", action="store_true")
     args = ap.parse_args()
-    papers = yaml.safe_load((ROOT / "data" / "papers.yaml").read_text()) or []
-    cache_path = ROOT / "data" / "verification.json"
-    cache = json.loads(cache_path.read_text()) if cache_path.exists() else {}
+    papers = common.load_yaml(common.PAPERS_PATH, default=[])
+    cache = common.load_json(common.CACHE_PATH, default={})
     out = []
     for p in sorted(papers, key=lambda p: p["key"]):
         ver = cache.get(p["key"], {})
         if args.verified_only and ver.get("status") not in ("ok", "manual"):
             continue
         out.append(to_bib(p, ver))
-    pathlib.Path(args.out).write_text("\n".join(out))
+    common.write_text_atomic(args.out, "\n".join(out))
     print(f"{args.out}: {len(out)} entries")
 
 

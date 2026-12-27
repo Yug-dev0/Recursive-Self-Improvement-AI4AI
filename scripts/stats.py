@@ -111,17 +111,34 @@ def compute_evidence_stats(audit: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def compute_coding_completeness(papers: list[dict[str, Any]]) -> dict[str, Any]:
+    """Count entries missing `locus`, `signal`, or `closure` annotations."""
+    missing = {field: 0 for field in ("locus", "signal", "closure")}
+    for p in papers:
+        for field in missing:
+            if not p.get(field):
+                missing[field] += 1
+    fully_coded = sum(1 for p in papers if all(p.get(f) for f in missing))
+    total = len(papers) or 1
+    return {
+        "fully_coded": fully_coded,
+        "fully_coded_rate": round(fully_coded / total, 4),
+        "missing": missing,
+    }
+
+
 def collect_all_stats(
     taxonomy: list[dict[str, Any]],
     papers: list[dict[str, Any]],
     cache: dict[str, Any],
     audit: dict[str, Any],
 ) -> dict[str, Any]:
-    """Collect core, temporal/source, and evidence-audit statistics in one payload."""
+    """Collect core, temporal/source, coding completeness, and evidence-audit statistics."""
     core = compute_core_stats(taxonomy, papers)
     temporal = compute_temporal_and_source_stats(papers, cache)
     evidence = compute_evidence_stats(audit)
-    return {**core, **temporal, "evidence": evidence}
+    completeness = compute_coding_completeness(papers)
+    return {**core, **temporal, "completeness": completeness, "evidence": evidence}
 
 
 def render_markdown(stats: dict[str, Any]) -> str:

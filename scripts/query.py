@@ -35,6 +35,8 @@ def filter_papers(
     year_from: int | None = None,
     year_to: int | None = None,
     has_code: bool = False,
+    uncoded: bool = False,
+    provenance: str | None = None,
     keys: set[str] | None = None,
     audit_levels: dict[str, str] | None = None,
     audit_level: str | None = None,
@@ -54,6 +56,10 @@ def filter_papers(
         if signal and p.get("signal") != signal:
             continue
         if closure and p.get("closure") != closure:
+            continue
+        if provenance and p.get("provenance", "primary") != provenance:
+            continue
+        if uncoded and all(p.get(f) for f in ("locus", "signal", "closure")):
             continue
         if recursive is not None:
             rec = p.get("recursive")
@@ -126,6 +132,8 @@ def main() -> None:
     ap.add_argument("--year-from", type=int)
     ap.add_argument("--year-to", type=int)
     ap.add_argument("--has-code", action="store_true", help="Only return entries with a repository/code link")
+    ap.add_argument("--uncoded", action="store_true", help="Only return entries missing locus, signal, or closure")
+    ap.add_argument("--provenance", choices=("primary", "secondary"), help="Filter by source provenance")
     ap.add_argument("--audit-level", choices=("E0", "E1", "E2", "E3"), help="Filter by evidence audit level")
     ap.add_argument("--sort", choices=("date", "key", "title"), default="date")
     ap.add_argument("--asc", action="store_true", help="Sort ascending (oldest first for dates; default for key/title)")
@@ -153,6 +161,8 @@ def main() -> None:
         year_from=args.year_from,
         year_to=args.year_to,
         has_code=args.has_code,
+        uncoded=args.uncoded,
+        provenance=args.provenance,
         keys=set(args.key) if args.key else None,
         audit_levels=audit_levels,
         audit_level=args.audit_level,

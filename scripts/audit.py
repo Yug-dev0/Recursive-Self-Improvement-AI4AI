@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from typing import Any
 
@@ -98,23 +99,92 @@ def audit_excluded(papers: list[dict[str, Any]], excluded: list[dict[str, Any]])
     return errors, warnings
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser(description="Audit cross-file dataset integrity.")
-    ap.parse_args()
+def audit_verification(papers: list[dict[str, Any]], cache: dict[str, Any]) -> tuple[list[str], list[str]]:
+    """Check verification cache coverage and flag unverified, mismatch, or stale title records."""
+    errors: list[str] = []
+    warnings: list[str] = []
+    for p in papers:
+        key = p["key"]
+        rec = cache.get(key)
+        if not rec:
+            errors.append(f"verification cache missing key {key!r}")
+            continue
+        status = rec.get("status")
+        if status not in ("ok", "manual"):
+            errors.append(f"verification status for {key!r} is {status!r} (expected ok or manual)")
+        if rec.get("query_title") and rec.get("query_title") != p.get("title"):
+            errors.append(f"verification cache query_title stale for {key!r}")
+    paper_keys = {p["key"] for p in papers}
+    orphans = sorted(set(cache) - paper_keys)
+    if orphans:
+        warnings.append(f"verification.json retains {len(orphans)} orphaned/historical keys not in papers.yaml")
+    return errors, warnings
+
+
+def audit_taxonomy(taxonomy: list[dict[str, Any]], papers: list[dict[str, Any]]) -> tuple[list[str], list[str]]:
+    """Check taxonomy leaf uniqueness and warn on empty leaf sections."""
+    errors: list[str] = []
+    warnings: list[str] = []
+    leaves: list[str] = []
+    for top in taxonomy:
+        for child in top.get("children", []):
+            leaves.append(child["id"])
+    if len(leaves) != len(set(leaves)):
+        errors.append("taxonomy.yaml contains duplicate leaf section ids")
+    used = {p.get("section") for p in papers}
+    empty = [leaf for leaf in leaves if leaf not in used]
+    if empty:
+        warnings.append(f"empty taxonomy leaves with 0 entries: {', '.join(empty)}")
+    return errors, warnings
+
+
+def run_audit(*, strict: bool = False) -> dict[str, Any]:
+    """Run all dataset integrity checks and return a structured report."""
+    taxonomy = common.load_yaml(common.TAXONOMY_PATH, default=[])
     papers = common.load_yaml(common.PAPERS_PATH, default=[])
     audit = common.load_yaml(common.AUDIT_PATH, default={})
     excluded = common.load_yaml(common.EXCLUDED_PATH, default=[])
-    ev_errors, ev_warnings = audit_evidence(papers, audit)
-    ex_errors, ex_warnings = audit_excluded(papers, excluded)
-    errors = ev_errors + ex_errors
-    warnings = ev_warnings + ex_warnings
-    for w in warnings:
-        print(f"WARN: {w}", file=sys.stderr)
-    for e in errors:
-        print(f"ERROR: {e}", file=sys.stderr)
-    print(f"evidence_audit: {len(audit.get('records', []))} records; excluded: {len(excluded)} entries "
-          f"({len(errors)} errors, {len(warnings)} warnings)")
-    if errors:
+    cache = common.load_json(common.CACHE_PATH, default={})
+
+    checks = [
+        audit_evidence(papers, audit),
+        audit_excluded(papers, excluded),
+        audit_verification(papers, cache),
+        audit_taxonomy(taxonomy, papers),
+    ]
+    errors = [e for errs, _ in checks for e in errs]
+    warnings = [w for _, warns in checks for w in warns]
+    if strict:
+        errors.extend(f"[strict] {w}" for w in warnings)
+    return {
+        "papers": len(papers),
+        "evidence_records": len(audit.get("records", [])),
+        "excluded_entries": len(excluded),
+        "verification_entries": len(cache),
+        "errors": errors,
+        "warnings": warnings,
+    }
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description="Audit cross-file dataset integrity.")
+    ap.add_argument("--strict", action="store_true", help="Treat warnings as non-zero failures")
+    ap.add_argument("--json", action="store_true", help="Emit audit results as JSON")
+    args = ap.parse_args()
+    report = run_audit(strict=args.strict)
+
+    if args.json:
+        print(json.dumps(report, indent=2))
+    else:
+        for w in report["warnings"]:
+            print(f"WARN: {w}", file=sys.stderr)
+        for e in report["errors"]:
+            print(f"ERROR: {e}", file=sys.stderr)
+        print(
+            f"audit: {report['papers']} papers, {report['evidence_records']} evidence records, "
+            f"{report['excluded_entries']} excluded ({len(report['errors'])} errors, {len(report['warnings'])} warnings)"
+        )
+    if report["errors"]:
         sys.exit(1)
 
 

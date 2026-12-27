@@ -42,11 +42,16 @@ Thanks for helping keep this list accurate. The README is generated, so please e
 
    ```bash
    pip install pyyaml
-   python scripts/verify.py          # compares the title with OpenAlex
-   python scripts/build_readme.py
+   python3 scripts/verify.py          # compares the title with arXiv / OpenAlex
+   python3 scripts/build_readme.py    # validates schema & regenerates README.md
+   python3 scripts/export_bib.py      # regenerates rsi-ai4ai.bib
+   python3 scripts/audit.py           # verifies cross-file dataset integrity
+   python3 -m pytest                  # runs unit and live integration tests
    ```
 
-   `verify.py` must report `ok` for the new entry. If a blog post or report has no OpenAlex record, add `verify: skip`; `python scripts/verify.py --pages` then records whether its URL resolves and shows the title.
+   Or run the full validation suite at once via `make check` (`build_readme.py --check`, `export_bib.py --check`, `audit.py`, and `pytest`). See `scripts/stats.py`, `scripts/query.py`, and `scripts/export_data.py` for dataset analytics, filtering, and JSON/JSONL/CSV/RIS exports.
+
+   `verify.py` must report `ok` for the new entry. If a blog post or report has no OpenAlex record, add `verify: skip`; `python3 scripts/verify.py --pages` then records whether its URL resolves and shows the title. Use `--key <key>` to verify a single entry quickly.
 
    Before adding, search `papers.yaml` for the same arXiv identifier, DOI, URL, and title. One work gets one entry. A blog post or report section that accompanies a listed paper gets its own entry only if the survey cites it separately; its note must start with `Companion to <key>.` When you find a duplicate, keep the key the survey cites, merge the notes, and move the other entry to `data/excluded.yaml` with `excluded_reason: duplicate of <key>`. `build_readme.py` rejects entries that share an arXiv identifier, DOI, or URL unless one is marked as a companion of the other.
 

@@ -7,7 +7,7 @@
 <p align="center">
   <a href="https://awesome.re"><img src="https://awesome.re/badge.svg" alt="Awesome"></a>
   <img src="https://img.shields.io/badge/papers-{{TOTAL}}-1F3A5F" alt="Papers">
-  <img src="https://img.shields.io/badge/verified-531%20arXiv%2FOpenAlex%20%7C%2072%20manual-2A9D8F" alt="Verification">
+  <img src="https://img.shields.io/badge/verified-{{VERIFIED}}%20arXiv%2FOpenAlex%20%7C%20{{MANUAL}}%20manual-2A9D8F" alt="Verification">
   <img src="https://img.shields.io/badge/updated-{{UPDATED}}-2A9D8F" alt="Last update">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-CC0--1.0-lightgrey" alt="License: CC0-1.0"></a>
   <a href="CONTRIBUTING.md"><img src="https://img.shields.io/badge/PRs-welcome-E76F51" alt="PRs welcome"></a>

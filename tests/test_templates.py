@@ -12,6 +12,8 @@ class TestTemplates(unittest.TestCase):
         footer = common.read_text(common.TEMPLATES_DIR / "footer.md")
 
         self.assertIn("{{TOTAL}}", header)
+        self.assertIn("{{VERIFIED}}", header)
+        self.assertIn("{{MANUAL}}", header)
         self.assertIn("{{UPDATED}}", header)
         self.assertIn("assets/banner.png", header)
         self.assertIn("CONTRIBUTING.md", footer)

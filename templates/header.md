@@ -73,17 +73,22 @@ These are followed by **Closing the Loop** (where the routes meet), **Measuring 
 Within each subsection, entries are sorted from newest to oldest. Each work appears once; a companion blog post or report section is kept only when cited separately (marked `Companion to <key>`).
 
 <details>
-<summary><b>Repository Pipeline & Quick Start</b> — run verification, README generation, BibTeX export, and agreement scoring locally</summary>
+<summary><b>Repository Pipeline & Quick Start</b> — search, analyze, export, verify, audit, and regenerate documentation locally</summary>
 
-This repository separates structured data ([`data/`](data/)) from generated outputs ([`README.md`](README.md) and [`rsi-ai4ai.bib`](rsi-ai4ai.bib)) via [`scripts/`](scripts/):
+This repository separates structured data ([`data/`](data/)) from generated outputs ([`README.md`](README.md) and [`rsi-ai4ai.bib`](rsi-ai4ai.bib)) via [`scripts/`](scripts/) and validates everything with [`tests/`](tests/):
 
 ```bash
-pip install pyyaml
-python3 scripts/verify.py          # verify entries against arXiv / OpenAlex (cached in data/verification.json)
-python3 scripts/build_readme.py    # validate schema & regenerate README.md
-python3 scripts/export_bib.py      # export all entries to rsi-ai4ai.bib
-python3 scripts/normalize.py --dry-run  # preview title/key normalization and duplicate merges
-python3 scripts/agreement.py score # compute inter-coder closure agreement (Cohen's kappa)
+pip install -e ".[dev]"                # installs PyYAML + pytest + ruff
+python3 scripts/verify.py              # verify entries against arXiv / OpenAlex (use --key <key> for one entry)
+python3 scripts/build_readme.py        # validate schema & closure invariants, then regenerate README.md
+python3 scripts/export_bib.py          # export all entries to rsi-ai4ai.bib (--check verifies sync)
+python3 scripts/normalize.py --dry-run # preview title/key normalization and duplicate merges
+python3 scripts/agreement.py score     # compute inter-coder closure agreement (Cohen's kappa)
+python3 scripts/stats.py --format markdown  # summarize sections, scopes, closure tags, code links, and audit levels
+python3 scripts/query.py --scope core-rsi --keyword "Darwin"  # search & filter corpus (table/json/markdown/keys/bib)
+python3 scripts/export_data.py --format jsonl --out papers.jsonl  # export enriched dataset (json/jsonl/csv/ris)
+python3 scripts/audit.py               # cross-validate papers, evidence audit, excluded archive, cache, and BibTeX
+make check                             # run pytest, audit.py, README --check, and BibTeX --check
 ```
 
 | Path | Purpose |
@@ -93,6 +98,8 @@ python3 scripts/agreement.py score # compute inter-coder closure agreement (Cohe
 | [`data/verification.json`](data/verification.json) | Cached arXiv / OpenAlex verification metadata |
 | [`data/evidence_audit.yaml`](data/evidence_audit.yaml) | Verbatim PDF quote audit (levels `E0`–`E3`) for key systems |
 | [`data/excluded.yaml`](data/excluded.yaml) | Archive of out-of-scope and merged duplicate entries |
-| [`scripts/`](scripts/) | Python pipeline for verification, rendering, normalization, BibTeX export, and agreement scoring |
+| [`data/agreement/`](data/agreement/) | Stratified 60-item inter-coder agreement sample and adjudication log |
+| [`scripts/`](scripts/) | Python CLI pipeline for verification, search, analytics, exports, auditing, and rendering |
+| [`tests/`](tests/) | Unit and live integration test suite (`pytest` / `unittest`) |
 
 </details>

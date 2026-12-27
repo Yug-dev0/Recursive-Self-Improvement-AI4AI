@@ -149,9 +149,16 @@ def render_ris(records: list[dict[str, Any]]) -> str:
     return "\n".join(blocks) + ("\n" if blocks else "")
 
 
+def render_jsonl(records: list[dict[str, Any]]) -> str:
+    """Serialize enriched paper records as newline-delimited JSON (JSONL)."""
+    if not records:
+        return ""
+    return "\n".join(json.dumps(rec, ensure_ascii=False) for rec in records) + "\n"
+
+
 def main() -> None:
-    ap = argparse.ArgumentParser(description="Export enriched literature records as JSON, CSV, or RIS.")
-    ap.add_argument("--format", choices=("json", "csv", "ris"), default="json")
+    ap = argparse.ArgumentParser(description="Export enriched literature records as JSON, JSONL, CSV, or RIS.")
+    ap.add_argument("--format", choices=("json", "jsonl", "csv", "ris"), default="json")
     ap.add_argument("--scope", choices=("core-rsi", "core-ai4ai", "support", "background"), help="Filter exported records by scope")
     ap.add_argument("--part", help="Filter exported records by top-level taxonomy part id")
     ap.add_argument("--with-taxonomy", action="store_true", help="Include top-level taxonomy envelope in JSON output")
@@ -172,6 +179,8 @@ def main() -> None:
         payload = render_csv(records)
     elif args.format == "ris":
         payload = render_ris(records)
+    elif args.format == "jsonl":
+        payload = render_jsonl(records)
     else:
         payload = render_json(records, taxonomy if args.with_taxonomy else None) + "\n"
 

@@ -11,9 +11,12 @@ import sys
 from typing import Any
 
 try:
-    from scripts import common
+    from scripts import agreement, build_readme, common, export_bib
 except ImportError:
+    import agreement
+    import build_readme
     import common
+    import export_bib
 
 VALID_EVIDENCE_LEVELS = frozenset({"E0", "E1", "E2", "E3"})
 VALID_OUTCOMES = frozenset({"positive", "negative", "inconclusive", "diagnostic only", "none"})
@@ -146,7 +149,13 @@ def run_audit(*, strict: bool = False) -> dict[str, Any]:
     excluded = common.load_yaml(common.EXCLUDED_PATH, default=[])
     cache = common.load_json(common.CACHE_PATH, default={})
 
+    readme_errors = build_readme.validate(taxonomy, papers)
+    adj_errors = agreement.validate_adjudication()
+    bib_text = common.read_text(common.BIB_PATH) if common.BIB_PATH.exists() else ""
+    bib_errors = [] if export_bib.has_balanced_braces(bib_text) else ["rsi-ai4ai.bib has unbalanced braces"]
+
     checks = [
+        (readme_errors + adj_errors + bib_errors, []),
         audit_evidence(papers, audit),
         audit_excluded(papers, excluded),
         audit_verification(papers, cache),

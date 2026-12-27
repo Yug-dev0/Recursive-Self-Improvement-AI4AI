@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import collections
+import json
 from typing import Any
 
 try:
@@ -98,23 +99,82 @@ def compute_temporal_and_source_stats(
     }
 
 
+def compute_evidence_stats(audit: dict[str, Any]) -> dict[str, Any]:
+    """Summarize evidence-audit levels (E0-E3) and outcomes."""
+    records = audit.get("records", [])
+    levels = collections.Counter(r.get("level", "unknown") for r in records)
+    outcomes = collections.Counter(r.get("outcome", "unknown") for r in records)
+    return {
+        "audited_systems": len(records),
+        "levels": {lvl: levels.get(lvl, 0) for lvl in ("E0", "E1", "E2", "E3")},
+        "outcomes": dict(outcomes.most_common()),
+    }
+
+
+def collect_all_stats(
+    taxonomy: list[dict[str, Any]],
+    papers: list[dict[str, Any]],
+    cache: dict[str, Any],
+    audit: dict[str, Any],
+) -> dict[str, Any]:
+    """Collect core, temporal/source, and evidence-audit statistics in one payload."""
+    core = compute_core_stats(taxonomy, papers)
+    temporal = compute_temporal_and_source_stats(papers, cache)
+    evidence = compute_evidence_stats(audit)
+    return {**core, **temporal, "evidence": evidence}
+
+
+def render_markdown(stats: dict[str, Any]) -> str:
+    """Format dataset statistics as Markdown summary tables."""
+    lines = [
+        "### Dataset Summary",
+        "",
+        f"- **Total papers:** {stats['total']}",
+        f"- **With open code:** {stats['with_code']} ({stats['code_rate'] * 100:.1f}%)",
+        f"- **arXiv / DOI:** {stats['with_arxiv']} arXiv, {stats['with_doi']} DOI",
+        f"- **Evidence audit records:** {stats['evidence']['audited_systems']}",
+        "",
+        "| Part | Entries |",
+        "| --- | ---: |",
+    ]
+    for item in stats["parts"]:
+        lines.append(f"| {item['title']} | {item['count']} |")
+    lines.extend(["", "| Scope | Entries |", "| --- | ---: |"])
+    for scope, count in stats["scopes"].items():
+        lines.append(f"| `{scope}` | {count} |")
+    lines.extend(["", "| Closure class | Entries |", "| --- | ---: |"])
+    for cls, count in stats["closure_classes"].items():
+        lines.append(f"| `{cls}` | {count} |")
+    return "\n".join(lines) + "\n"
+
+
 def main() -> None:
-    ap = argparse.ArgumentParser(description="Show core taxonomy and coding statistics.")
-    ap.parse_args()
+    ap = argparse.ArgumentParser(description="Show core taxonomy, coding, and audit statistics.")
+    ap.add_argument("--format", choices=("text", "json", "markdown"), default="text")
+    args = ap.parse_args()
     taxonomy = common.load_yaml(common.TAXONOMY_PATH, default=[])
     papers = common.load_yaml(common.PAPERS_PATH, default=[])
     cache = common.load_json(common.CACHE_PATH, default={})
-    stats = compute_core_stats(taxonomy, papers)
-    temporal = compute_temporal_and_source_stats(papers, cache)
-    print(f"Total papers: {stats['total']}")
+    audit = common.load_yaml(common.AUDIT_PATH, default={})
+    all_stats = collect_all_stats(taxonomy, papers, cache, audit)
+
+    if args.format == "json":
+        print(json.dumps(all_stats, indent=2, ensure_ascii=False))
+        return
+    if args.format == "markdown":
+        print(render_markdown(all_stats), end="")
+        return
+
+    print(f"Total papers: {all_stats['total']}")
     print("By part:")
-    for item in stats["parts"]:
+    for item in all_stats["parts"]:
         print(f"  {item['id']:<14} {item['count']:>4}  {item['title']}")
-    print("By scope:", stats["scopes"])
-    print("By closure class:", stats["closure_classes"])
-    print(f"Code links: {temporal['with_code']} ({temporal['code_rate'] * 100:.1f}%)")
-    print(f"Identifiers: arXiv={temporal['with_arxiv']}, DOI={temporal['with_doi']}")
-    print("Verification:", temporal["verification"])
+    print("By scope:", all_stats["scopes"])
+    print("By closure class:", all_stats["closure_classes"])
+    print(f"Code links: {all_stats['with_code']} ({all_stats['code_rate'] * 100:.1f}%)")
+    print(f"Identifiers: arXiv={all_stats['with_arxiv']}, DOI={all_stats['with_doi']}")
+    print("Verification:", all_stats["verification"])
+    print("Evidence levels:", all_stats["evidence"]["levels"])
 
 
 if __name__ == "__main__":

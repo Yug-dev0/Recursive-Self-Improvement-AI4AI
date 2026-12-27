@@ -6,12 +6,15 @@
 from __future__ import annotations
 
 import argparse
+import json
 from typing import Any
 
 try:
-    from scripts import common
+    from scripts import build_readme, common, export_bib
 except ImportError:
+    import build_readme
     import common
+    import export_bib
 
 
 def _paper_year(p: dict[str, Any]) -> int | None:
@@ -76,6 +79,40 @@ def filter_papers(
     return results
 
 
+def sort_papers(papers: list[dict[str, Any]], sort_by: str = "date", reverse: bool = True) -> list[dict[str, Any]]:
+    """Sort matching papers deterministically by date, key, or title."""
+    if sort_by == "key":
+        return sorted(papers, key=lambda p: p.get("key", ""), reverse=reverse)
+    if sort_by == "title":
+        return sorted(papers, key=lambda p: str(p.get("title", "")).lower(), reverse=reverse)
+    return sorted(papers, key=lambda p: (str(p.get("date", "")), p.get("key", "")), reverse=reverse)
+
+
+def format_results(
+    hits: list[dict[str, Any]],
+    total_count: int,
+    *,
+    fmt: str = "table",
+    cache: dict[str, Any] | None = None,
+) -> str:
+    """Render search hits as table text, JSON, Markdown bullet list, keys, or BibTeX."""
+    if fmt == "json":
+        return json.dumps(hits, indent=2, ensure_ascii=False)
+    if fmt == "keys":
+        return "\n".join(p["key"] for p in hits)
+    if fmt == "markdown":
+        return "\n".join(build_readme.entry(p) for p in hits)
+    if fmt == "bib":
+        ver_cache = cache or {}
+        return "\n".join(export_bib.to_bib(p, ver_cache.get(p["key"], {})) for p in hits).rstrip()
+    lines = []
+    for p in hits:
+        short = f"[{p['short']}] " if p.get("short") else ""
+        lines.append(f"{p['key']:<24} {p.get('date', ''):<10} {short}{p['title']}")
+    lines.append(f"\nMatched {len(hits)} / {total_count} entries")
+    return "\n".join(lines)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description="Search and filter data/papers.yaml.")
     ap.add_argument("-q", "--keyword", help="Case-insensitive substring search in key, title, short, authors, venue, note")
@@ -90,6 +127,12 @@ def main() -> None:
     ap.add_argument("--year-to", type=int)
     ap.add_argument("--has-code", action="store_true", help="Only return entries with a repository/code link")
     ap.add_argument("--audit-level", choices=("E0", "E1", "E2", "E3"), help="Filter by evidence audit level")
+    ap.add_argument("--sort", choices=("date", "key", "title"), default="date")
+    ap.add_argument("--asc", action="store_true", help="Sort ascending (oldest first for dates; default for key/title)")
+    ap.add_argument("--desc", action="store_true", help="Sort descending (newest first for dates; Z-A for key/title)")
+    ap.add_argument("--limit", type=int, help="Cap returned results")
+    ap.add_argument("--count", action="store_true", help="Print only the count of matching entries")
+    ap.add_argument("--format", choices=("table", "json", "markdown", "keys", "bib"), default="table")
     args = ap.parse_args()
 
     papers = common.load_yaml(common.PAPERS_PATH, default=[])
@@ -114,10 +157,23 @@ def main() -> None:
         audit_levels=audit_levels,
         audit_level=args.audit_level,
     )
-    for p in hits:
-        short = f"[{p['short']}] " if p.get("short") else ""
-        print(f"{p['key']:<24} {p.get('date', ''):<10} {short}{p['title']}")
-    print(f"\nMatched {len(hits)} / {len(papers)} entries")
+    if args.count:
+        print(len(hits))
+        return
+
+    if args.asc:
+        reverse = False
+    elif args.desc:
+        reverse = True
+    else:
+        reverse = args.sort == "date"
+    ordered = sort_papers(hits, sort_by=args.sort, reverse=reverse)
+    if args.limit is not None and args.limit >= 0:
+        ordered = ordered[: args.limit]
+    cache = common.load_json(common.CACHE_PATH, default={}) if args.format == "bib" else None
+    output = format_results(ordered, len(papers), fmt=args.format, cache=cache)
+    if output:
+        print(output)
 
 
 if __name__ == "__main__":

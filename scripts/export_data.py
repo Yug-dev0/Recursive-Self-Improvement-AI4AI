@@ -121,9 +121,39 @@ def render_csv(records: list[dict[str, Any]]) -> str:
     return buf.getvalue()
 
 
+def render_ris(records: list[dict[str, Any]]) -> str:
+    """Serialize enriched paper records in RIS format for reference managers."""
+    blocks = []
+    for rec in records:
+        ty = "CPAPER" if any(c in str(rec.get("venue", "")) for c in ("ICLR", "NeurIPS", "ICML", "ACL", "EMNLP", "COLM", "AAAI")) else "JOUR"
+        lines = [f"TY  - {ty}", f"ID  - {rec['key']}", f"TI  - {rec['title']}"]
+        for author in str(rec.get("authors") or "").split(","):
+            name = author.strip()
+            if name and name != "et al.":
+                lines.append(f"AU  - {name}")
+        if rec.get("year"):
+            lines.append(f"PY  - {rec['year']}")
+        if rec.get("venue"):
+            lines.append(f"JO  - {rec['venue']}")
+        if rec.get("doi"):
+            lines.append(f"DO  - {rec['doi']}")
+        if rec.get("url"):
+            lines.append(f"UR  - {rec['url']}")
+        if rec.get("note"):
+            lines.append(f"N1  - {rec['note']}")
+        for kw in (rec.get("scope"), rec.get("part"), rec.get("locus"), rec.get("signal")):
+            if kw:
+                lines.append(f"KW  - {kw}")
+        lines.append("ER  - ")
+        blocks.append("\n".join(lines))
+    return "\n".join(blocks) + ("\n" if blocks else "")
+
+
 def main() -> None:
-    ap = argparse.ArgumentParser(description="Export enriched literature records as JSON or CSV.")
-    ap.add_argument("--format", choices=("json", "csv"), default="json")
+    ap = argparse.ArgumentParser(description="Export enriched literature records as JSON, CSV, or RIS.")
+    ap.add_argument("--format", choices=("json", "csv", "ris"), default="json")
+    ap.add_argument("--scope", choices=("core-rsi", "core-ai4ai", "support", "background"), help="Filter exported records by scope")
+    ap.add_argument("--part", help="Filter exported records by top-level taxonomy part id")
     ap.add_argument("--with-taxonomy", action="store_true", help="Include top-level taxonomy envelope in JSON output")
     ap.add_argument("--out", default="-", help="Output path or '-' for stdout")
     args = ap.parse_args()
@@ -133,9 +163,15 @@ def main() -> None:
     cache = common.load_json(common.CACHE_PATH, default={})
     audit = common.load_yaml(common.AUDIT_PATH, default={})
     records = build_enriched_records(papers, taxonomy, cache, audit)
+    if args.scope:
+        records = [r for r in records if r.get("scope") == args.scope]
+    if args.part:
+        records = [r for r in records if r.get("part") == args.part]
 
     if args.format == "csv":
         payload = render_csv(records)
+    elif args.format == "ris":
+        payload = render_ris(records)
     else:
         payload = render_json(records, taxonomy if args.with_taxonomy else None) + "\n"
 
